@@ -68,13 +68,42 @@ class RidesView extends GetView<RidesController> {
       ],
     );
 
-    if (embedded) return content;
+    // Reload whenever the list is shown: a ride may have been cancelled,
+    // completed or paid while another screen was open.
+    final refreshed = _RefreshOnShow(
+      onShow: controller.refreshRides,
+      child: content,
+    );
+    if (embedded) return refreshed;
 
     return ColoredBox(
       color: AppColors.white,
-      child: SafeArea(bottom: false, child: content),
+      child: SafeArea(bottom: false, child: refreshed),
     );
   }
+}
+
+class _RefreshOnShow extends StatefulWidget {
+  const _RefreshOnShow({required this.onShow, required this.child});
+
+  final Future<void> Function() onShow;
+  final Widget child;
+
+  @override
+  State<_RefreshOnShow> createState() => _RefreshOnShowState();
+}
+
+class _RefreshOnShowState extends State<_RefreshOnShow> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onShow();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _BookingsTabs extends StatefulWidget {
