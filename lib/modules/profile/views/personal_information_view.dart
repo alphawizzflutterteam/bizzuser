@@ -77,11 +77,12 @@ class PersonalInformationView extends GetView<PersonalInformationController> {
                           hintText: AppStrings.hintEmail,
                         ),
                         const SizedBox(height: 14),
+                        // The rider's own code: shown, never edited here.
                         SignupLabeledField(
-                          label: AppStrings.referralCodeOptional,
+                          label: AppStrings.yourReferralCode,
                           controller: controller.referralController,
-                          textInputAction: TextInputAction.done,
-                          fillColor: AppColors.white,
+                          readOnly: true,
+                          fillColor: AppColors.fieldFill,
                           hintText: AppStrings.hintReferralCode,
                         ),
                         const SizedBox(height: 28),

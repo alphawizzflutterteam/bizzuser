@@ -71,7 +71,7 @@ void main() {
 
     expect(find.text(AppStrings.updateProfile), findsOneWidget);
     expect(find.text(AppStrings.emailOptional), findsOneWidget);
-    expect(find.text(AppStrings.referralCodeOptional), findsOneWidget);
+    expect(find.text(AppStrings.yourReferralCode), findsOneWidget);
     expect(find.text('9876543210'), findsOneWidget);
     expect(find.text(AppStrings.hintReferralCode), findsOneWidget);
     expect(tester.takeException(), isNull);

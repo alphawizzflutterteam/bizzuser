@@ -14,6 +14,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/utils/app_utils.dart';
 import '../../../core/utils/page_loading_mixin.dart';
 import '../../../core/utils/phone_call.dart';
+import '../../rides/controllers/rides_controller.dart';
 import '../../../core/utils/phone_utils.dart';
 import '../../../core/utils/run_api.dart';
 import '../../../data/models/place_suggestion.dart';
@@ -1932,6 +1933,9 @@ class HomeController extends GetxController with PageLoadingMixin {
       noDriversAvailable.value = false;
       AppUtils.showInfo(AppStrings.rideCancelled);
       Get.offAllNamed(AppRoutes.home);
+      if (Get.isRegistered<RidesController>()) {
+        unawaited(Get.find<RidesController>().refreshRides());
+      }
       return true;
     } finally {
       isCancellingRide.value = false;

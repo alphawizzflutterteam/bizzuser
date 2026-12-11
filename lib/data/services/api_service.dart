@@ -20,7 +20,17 @@ class ApiService extends GetConnect {
     httpClient.timeout = const Duration(seconds: ApiConstants.timeoutSeconds);
     httpClient.addRequestModifier<void>((request) {
       request.headers[ApiConstants.headerAccept] = ApiConstants.jsonContentType;
-      final isMultipart = request.files != null;
+      // FormData bodies already carry `multipart/form-data; boundary=…`;
+      // overwriting it with JSON makes the server reject the upload.
+      final currentType = request.headers.entries
+          .firstWhere(
+            (entry) => entry.key.toLowerCase() == 'content-type',
+            orElse: () => const MapEntry('', ''),
+          )
+          .value
+          .toLowerCase();
+      final isMultipart =
+          request.files != null || currentType.startsWith('multipart/');
       if (!isMultipart) {
         request.headers[ApiConstants.headerContentType] =
             ApiConstants.jsonContentType;
@@ -53,10 +63,7 @@ class ApiService extends GetConnect {
     return _request('GET', path, query: query);
   }
 
-  Future<Map<String, dynamic>> putJson(
-    String path,
-    Map<String, dynamic> body,
-  ) {
+  Future<Map<String, dynamic>> putJson(String path, Map<String, dynamic> body) {
     return _request('PUT', path, body: body, encodeJson: true);
   }
 
@@ -102,21 +109,53 @@ class ApiService extends GetConnect {
         ? jsonEncode(body)
         : body;
     final contentType = encodeJson ? ApiConstants.jsonContentType : null;
-    final response = await _send(() {
-      switch (method) {
-        case 'GET':
-          return get(path, query: query);
-        case 'PUT':
-          return put(path, payload, contentType: contentType);
-        case 'PATCH':
-          return patch(path, payload, contentType: contentType);
-        case 'DELETE':
-          return delete(path);
-        default:
-          return post(path, payload, contentType: contentType);
-      }
-    }, method: method, path: path, body: body, query: query);
+    Future<Response<dynamic>> send() => _send(
+      () {
+        switch (method) {
+          case 'GET':
+            return get(path, query: query);
+          case 'PUT':
+            return put(path, payload, contentType: contentType);
+          case 'PATCH':
+            return patch(path, payload, contentType: contentType);
+          case 'DELETE':
+            return delete(path);
+          default:
+            return post(path, payload, contentType: contentType);
+        }
+      },
+      method: method,
+      path: path,
+      body: body,
+      query: query,
+    );
+
+    Response<dynamic> response;
+    try {
+      response = await send();
+    } on ApiException catch (error) {
+      if (!_retryable(method, error: error)) rethrow;
+      await Future<void>.delayed(_retryDelay);
+      response = await send();
+    }
+    if (response.status.connectionError && _retryable(method)) {
+      // A kept-alive connection the server had already closed fails at once;
+      // a fresh one succeeds.
+      await Future<void>.delayed(_retryDelay);
+      response = await send();
+    }
     return _unwrap(method, path, response, body: body, query: query);
+  }
+
+  static const _retryDelay = Duration(milliseconds: 400);
+
+  /// Retry once on a connection failure, only for requests that are safe to
+  /// repeat (never POST: a booking or payment must not be sent twice).
+  bool _retryable(String method, {ApiException? error}) {
+    if (method == 'POST') return false;
+    if (error == null) return true;
+    return error.statusCode == null &&
+        error.message.startsWith(AppStrings.noInternet);
   }
 
   Map<String, String> _logHeaders() {
@@ -145,7 +184,10 @@ class ApiService extends GetConnect {
     try {
       return await request();
     } on TimeoutException {
-      const exception = ApiException(AppStrings.requestTimedOut, statusCode: 408);
+      const exception = ApiException(
+        AppStrings.requestTimedOut,
+        statusCode: 408,
+      );
       ApiLogger.error(
         method,
         path,
@@ -167,13 +209,7 @@ class ApiService extends GetConnect {
       rethrow;
     } catch (error) {
       final exception = ApiException('${AppStrings.noInternet} ($error)');
-      ApiLogger.error(
-        method,
-        path,
-        body: body,
-        query: query,
-        error: exception,
-      );
+      ApiLogger.error(method, path, body: body, query: query, error: exception);
       throw exception;
     }
   }
@@ -230,31 +266,20 @@ class ApiService extends GetConnect {
         throw exception;
       }
       if (status >= 200 && status < 300) {
-        ApiLogger.success(
-          method,
-          path,
-          statusCode: status,
-          response: json,
-        );
+        ApiLogger.success(method, path, statusCode: status, response: json);
         return json;
       }
     }
 
     if (status >= 200 && status < 300) {
       final empty = <String, dynamic>{'success': true};
-      ApiLogger.success(
-        method,
-        path,
-        statusCode: status,
-        response: empty,
-      );
+      ApiLogger.success(method, path, statusCode: status, response: empty);
       return empty;
     }
 
     if (response.hasError || status == 0 || status >= 400) {
       final raw = response.bodyString?.trim();
-      final rawMessage =
-          (raw != null && raw.isNotEmpty && !raw.startsWith('<'))
+      final rawMessage = (raw != null && raw.isNotEmpty && !raw.startsWith('<'))
           ? raw
           : fallback;
       final exception = ApiException(
